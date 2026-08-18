@@ -205,6 +205,7 @@ emulate(void)
 	int operand[10];
 	int noperand;
 	int savex, savey, saveattr, saveisgraphics;
+	Image *savefg, *savebg;
 	int isgraphics;
 	int g0set, g1set;
 
@@ -216,6 +217,7 @@ emulate(void)
 	yscrmax = ymax;
 	saveattr = 0;
 	saveisgraphics = 0;
+	savefg = savebg = nil;
 	/* set initial tab stops to DEC-standard 8-column spacing */
 	for(c=0; (c+=8)<nelem(tabcol);)
 		tabcol[c] = 1;
@@ -288,6 +290,8 @@ emulate(void)
 				savey = y;
 				saveattr = attr;
 				saveisgraphics = isgraphics;
+				savefg = truefg;
+				savebg = truebg;
 				break;
 
 			/*
@@ -298,6 +302,8 @@ emulate(void)
 				y = savey;
 				attr = saveattr;
 				isgraphics = saveisgraphics;
+				truefg = savefg;
+				truebg = savebg;
 				break;
 
 			/*
@@ -307,6 +313,7 @@ emulate(void)
 				cursoron = 1;
 				ttystate[cs->raw].nlcr = 0;
 				attr = defattr;
+				truefg = truebg = nil;
 				break;
 
 			/*
@@ -907,12 +914,14 @@ Default:
 static void
 setattr(int argc, int *argv)
 {
-	int i;
+	int code, i;
+	Image *color;
 
 	for(i=0; i<argc; i++) {
 		switch(argv[i]) {
 		case 0:
 			attr = defattr;
+			truefg = truebg = nil;
 			break;
 		case 1:
 			attr |= THighIntensity;
@@ -953,9 +962,11 @@ setattr(int argc, int *argv)
 		case 36:	/* cyan */
 		case 37:	/* white */
 			attr = (attr & ~0xF000) | 0x1000 | (argv[i]-30)<<13;
+			truefg = nil;
 			break;
 		case 39:	/* default */
 			attr &= ~0xF000;
+			truefg = nil;
 			break;
 		case 40:	/* black */
 		case 41:	/* red */
@@ -966,9 +977,48 @@ setattr(int argc, int *argv)
 		case 46:	/* cyan */
 		case 47:	/* white */
 			attr = (attr & ~0x0F00) | 0x0100 | (argv[i]-40)<<9;
+			truebg = nil;
 			break;
 		case 49:	/* default */
 			attr &= ~0x0F00;
+			truebg = nil;
+			break;
+		case 38:	/* extended foreground */
+		case 48:	/* extended background */
+			code = argv[i];
+			color = nil;
+			if(i+1 >= argc)
+				break;
+			switch(argv[i+1]){
+			case 2:	/* r;g;b */
+				if(i+4 >= argc){
+					i = argc;
+					break;
+				}
+				color = rgbcolor(argv[i+2], argv[i+3], argv[i+4]);
+				i += 4;
+				break;
+			case 5:	/* xterm 256-color index */
+				if(i+2 >= argc){
+					i = argc;
+					break;
+				}
+				color = xtermcolor(argv[i+2]);
+				i += 2;
+				break;
+			default:
+				i++;
+				break;
+			}
+			if(color == nil)
+				break;
+			if(code == 38){
+				attr &= ~0xF000;
+				truefg = color;
+			}else{
+				attr &= ~0x0F00;
+				truebg = color;
+			}
 			break;
 		}
 	}

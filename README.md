@@ -60,6 +60,21 @@ terminal escape sequence.  Cooked-mode editing remains unchanged.
 `-d` requires `-m`, because `/dev/cons` exposes both physical Backspace and
 Ctrl-H as the same byte and cannot preserve that distinction.
 
+## Extended colors
+
+VT-Alt renders xterm extended-color SGR sequences, including 24-bit RGB
+foregrounds and backgrounds (`38;2;r;g;b` and `48;2;r;g;b`) and 256-color
+indexes (`38;5;n` and `48;5;n`). Classic ANSI colors continue to use VT's
+existing palette.
+
+Extended colors do not require an option: programs explicitly request them in
+their terminal output. Use `-b` when the program expects a dark default
+background:
+
+```
+vt-alt -bmd lg main.lg
+```
+
 ## License
 
 VT-Alt retains 9front's MIT license; see `LICENSE`.

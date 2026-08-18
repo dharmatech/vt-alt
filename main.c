@@ -80,10 +80,14 @@ Rune	hist[HISTSIZ];
 Rune	*onscreenrbuf;
 uchar	*onscreenabuf;
 uchar	*onscreencbuf;
+Image	**onscreenfgbuf;
+Image	**onscreenbgbuf;
 
 #define onscreenr(x, y) &onscreenrbuf[((y)*(xmax+2) + (x))]
 #define onscreena(x, y) &onscreenabuf[((y)*(xmax+2) + (x))]
 #define onscreenc(x, y) &onscreencbuf[((y)*(xmax+2) + (x))]
+#define onscreenfg(x, y) (&onscreenfgbuf[((y)*(xmax+2) + (x))])
+#define onscreenbg(x, y) (&onscreenbgbuf[((y)*(xmax+2) + (x))])
 
 uchar	*screenchangebuf;
 uint	scrolloff;
@@ -106,6 +110,21 @@ Image	*bgcolor;
 Image	*fgselected;
 Image	*bgselected;
 Image	*highlight;
+Image	*truefg;
+Image	*truebg;
+
+typedef struct Rgbimage Rgbimage;
+struct Rgbimage {
+	uint rgba;
+	Image *image;
+	Rgbimage *next;
+};
+
+enum {
+	Nrgbhash = 257,
+};
+
+static Rgbimage *rgbhash[Nrgbhash];
 
 uint rgbacolors[8] = {
 	0x000000FF,	/* black */
@@ -128,6 +147,69 @@ ulong rgbahicolors[8] = {
 	0x55FFFFFF,	/* light cyan */
 	0xFFFFFFFF,	/* light grey aka white */
 };
+
+static uint
+clampcolor(int c)
+{
+	if(c < 0)
+		return 0;
+	if(c > 255)
+		return 255;
+	return c;
+}
+
+Image*
+rgbcolor(int r, int g, int b)
+{
+	Rgbimage *p;
+	uint rgba, h;
+
+	r = clampcolor(r);
+	g = clampcolor(g);
+	b = clampcolor(b);
+	rgba = r<<24 | g<<16 | b<<8 | 0xFF;
+	h = (rgba ^ rgba>>8 ^ rgba>>16) % Nrgbhash;
+	for(p = rgbhash[h]; p != nil; p = p->next)
+		if(p->rgba == rgba)
+			return p->image;
+
+	p = emalloc9p(sizeof *p);
+	p->rgba = rgba;
+	p->image = allocimage(display, Rect(0,0,1,1), screen->chan, 1, rgba);
+	if(p->image == nil)
+		sysfatal("allocating RGB color: %r");
+	p->next = rgbhash[h];
+	rgbhash[h] = p;
+	return p->image;
+}
+
+Image*
+xtermcolor(int n)
+{
+	int b, g, r, v;
+
+	if(n < 0)
+		n = 0;
+	if(n > 255)
+		n = 255;
+	if(n < 8)
+		return colors[n];
+	if(n < 16)
+		return hicolors[n-8];
+	if(n < 232){
+		n -= 16;
+		b = n % 6;
+		n /= 6;
+		g = n % 6;
+		r = n / 6;
+		r = r == 0 ? 0 : 55 + 40*r;
+		g = g == 0 ? 0 : 55 + 40*g;
+		b = b == 0 ? 0 : 55 + 40*b;
+		return rgbcolor(r, g, b);
+	}
+	v = 8 + 10*(n-232);
+	return rgbcolor(v, v, v);
+}
 
 /* terminal control */
 struct ttystate ttystate[2] = { {0, 1}, {0, 0} };
@@ -365,32 +447,52 @@ threadmain(int argc, char **argv)
 }
 
 Image*
-bgcol(int a, int c, int sel)
+bgcol(int a, int c, Image *tfg, Image *tbg, int sel)
 {
 	if(sel)
 		return bgselected;
-	if(nocolor || (c & (1<<0)) == 0){
+	if(nocolor){
 		if(a & TReverse)
 			return fgcolor;
 		return bgcolor;
 	}
-	if((a & TReverse) != 0)
+	if((a & TReverse) != 0){
+		if(tfg != nil)
+			return tfg;
+		if((c & (1<<4)) == 0)
+			return fgcolor;
 		c >>= 4;
+	}else{
+		if(tbg != nil)
+			return tbg;
+		if((c & (1<<0)) == 0)
+			return bgcolor;
+	}
 	return colors[(c>>1)&7];
 }
 
 Image*
-fgcol(int a, int c, int sel)
+fgcol(int a, int c, Image *tfg, Image *tbg, int sel)
 {
 	if(sel)
 		return fgselected;
-	if(nocolor || (c & (1<<4)) == 0){
+	if(nocolor){
 		if(a & TReverse)
 			return bgcolor;
 		return fgcolor;
 	}
-	if((a & TReverse) == 0)
+	if((a & TReverse) == 0){
+		if(tfg != nil)
+			return tfg;
+		if((c & (1<<4)) == 0)
+			return fgcolor;
 		c >>= 4;
+	}else{
+		if(tbg != nil)
+			return tbg;
+		if((c & (1<<0)) == 0)
+			return bgcolor;
+	}
 	if(a & THighIntensity)
 		return hicolors[(c>>1)&7];
 	return colors[(c>>1)&7];
@@ -411,6 +513,7 @@ drawscreen(void)
 {
 	int x, y, n;
 	uchar *ap, *cp;
+	Image **fgp, **bgp;
 	Image *c;
 	Rune *rp;
 	Point p, q;
@@ -429,8 +532,10 @@ drawscreen(void)
 		for(x = 0; x <= xmax; x += n){
 			cp = onscreenc(x, y);
 			ap = onscreena(x, y);
-			c = bgcol(*ap, *cp, selected(x, y));
-			for(n = 1; x+n <= xmax && bgcol(ap[n], cp[n], selected(x + n, y)) == c; n++)
+			fgp = onscreenfg(x, y);
+			bgp = onscreenbg(x, y);
+			c = bgcol(*ap, *cp, *fgp, *bgp, selected(x, y));
+			for(n = 1; x+n <= xmax && bgcol(ap[n], cp[n], fgp[n], bgp[n], selected(x + n, y)) == c; n++)
 				;
 			draw(screen, Rpt(pt(x, y), pt(x+n, y+1)), c, nil, ZP);
 		}
@@ -444,9 +549,11 @@ drawscreen(void)
 			}
 			ap = onscreena(x, y);
 			cp = onscreenc(x, y);
-			c = fgcol(*ap, *cp, selected(x, y));
+			fgp = onscreenfg(x, y);
+			bgp = onscreenbg(x, y);
+			c = fgcol(*ap, *cp, *fgp, *bgp, selected(x, y));
 			for(n = 1; x+n <= xmax && rp[n] != 0
-			&& fgcol(ap[n], cp[n], selected(x + n, y)) == c
+			&& fgcol(ap[n], cp[n], fgp[n], bgp[n], selected(x + n, y)) == c
 			&& ((ap[n] ^ *ap) & TUnderline) == 0; n++)
 				;
 			p = pt(x, y);
@@ -489,7 +596,9 @@ drawcursor(void)
 void
 clear(int x1, int y1, int x2, int y2)
 {
-	int c = (attr & 0x0F00)>>8; /* bgcolor */
+	int c, i;
+
+	c = (attr & 0x0F00)>>8; /* bgcolor */
 
 	/*
 	 * We allow x to go above xmax to flag a pending wrap, however,
@@ -506,6 +615,9 @@ clear(int x1, int y1, int x2, int y2)
 			memset(onscreenr(x1, y1), 0, (x2-x1)*sizeof(Rune));
 			memset(onscreena(x1, y1), 0, x2-x1);
 			memset(onscreenc(x1, y1), c, x2-x1);
+			memset(onscreenfg(x1, y1), 0, (x2-x1)*sizeof(Image*));
+			for(i = 0; i < x2-x1; i++)
+				onscreenbg(x1, y1)[i] = truebg;
 		}
 		if(x2 > xmax)
 			*onscreenr(xmax+1, y1) = '\n';
@@ -952,6 +1064,10 @@ setdim(int ht, int wid)
 	onscreenabuf = emalloc9p((ymax+1)*(xmax+2));
 	free(onscreencbuf);
 	onscreencbuf = emalloc9p((ymax+1)*(xmax+2));
+	free(onscreenfgbuf);
+	onscreenfgbuf = emalloc9p((ymax+1)*(xmax+2)*sizeof(Image*));
+	free(onscreenbgbuf);
+	onscreenbgbuf = emalloc9p((ymax+1)*(xmax+2)*sizeof(Image*));
 	clear(0,0,xmax+1,ymax+1);
 
 	draw(screen, screen->r, bgcolor, nil, ZP);
@@ -1381,6 +1497,8 @@ shift(int x1, int y, int x2, int w)
 	memmove(onscreenr(x1, y), onscreenr(x2, y), w*sizeof(Rune));
 	memmove(onscreena(x1, y), onscreena(x2, y), w);
 	memmove(onscreenc(x1, y), onscreenc(x2, y), w);
+	memmove(onscreenfg(x1, y), onscreenfg(x2, y), w*sizeof(Image*));
+	memmove(onscreenbg(x1, y), onscreenbg(x2, y), w*sizeof(Image*));
 }
 
 void
@@ -1408,6 +1526,8 @@ scroll(int sy, int ly, int dy, int cy)	/* source, limit, dest, which line to cle
 		memmove(onscreenr(0, dy), onscreenr(0, sy), n*(xmax+2)*sizeof(Rune));
 		memmove(onscreena(0, dy), onscreena(0, sy), n*(xmax+2));
 		memmove(onscreenc(0, dy), onscreenc(0, sy), n*(xmax+2));
+		memmove(onscreenfg(0, dy), onscreenfg(0, sy), n*(xmax+2)*sizeof(Image*));
+		memmove(onscreenbg(0, dy), onscreenbg(0, sy), n*(xmax+2)*sizeof(Image*));
 	}
 
 	/* move selection */
@@ -1500,8 +1620,14 @@ escapedump(int fd,uchar *str,int len)
 void
 drawstring(Rune *str, int n)
 {
+	int i;
+
 	screenchange(y) = 1;
 	memmove(onscreenr(x, y), str, n*sizeof(Rune));
 	memset(onscreena(x, y), attr & 0xFF, n);
 	memset(onscreenc(x, y), attr >> 8, n);
+	for(i = 0; i < n; i++){
+		onscreenfg(x, y)[i] = truefg;
+		onscreenbg(x, y)[i] = truebg;
+	}
 }

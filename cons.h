@@ -72,6 +72,11 @@ extern Image *fgcolor;
 extern Image *bgcolor;
 extern Image *colors[];
 extern Image *hicolors[];
+extern Image *truefg;
+extern Image *truebg;
+
+extern Image *rgbcolor(int, int, int);
+extern Image *xtermcolor(int);
 
 extern int cursoron;
 extern int nocolor;
