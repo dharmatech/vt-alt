@@ -72,6 +72,7 @@ int	blocksel = 0;
 int	cursoron = 1;
 int	chording = 0;
 int	hostclosed = 0;
+int	bsdel = 0;
 Menu	menu2;
 Menu	menu3;
 Rune	*histp;
@@ -247,7 +248,7 @@ catch(void*, char*)
 void
 usage(void)
 {
-	fprint(2, "usage: %s [-2abcmrx] [-f font] [-l logfile] [cmd...]\n", argv0);
+	fprint(2, "usage: %s [-2abcdmrx] [-f font] [-l logfile] [cmd...]\n", argv0);
 	exits("usage");
 }
 
@@ -279,6 +280,9 @@ threadmain(int argc, char **argv)
 	case 'c':
 		nocolor = 1;
 		break;
+	case 'd':
+		bsdel = 1;
+		break;
 	case 'f':
 		fontname = EARGF(usage());
 		break;
@@ -302,6 +306,8 @@ threadmain(int argc, char **argv)
 		usage();
 		break;
 	}ARGEND;
+	if(bsdel && !metaflag)
+		sysfatal("-d requires -m");
 
 	if(rfork(RFENVG) < 0)
 		sysfatal("rfork: %r");
@@ -679,6 +685,7 @@ input(void)
 {
 	static char echobuf[4*BSIZE];
 	static int pasting;
+	int literalbs;
 
 Again:
 	if(resize_flag)
@@ -710,8 +717,11 @@ Again:
 		}
 		if(blocked)
 			resize_flag = 1;
+		literalbs = mapphysicalbs(&kbdchar, cs->raw, bsdel);
 		if(cs->raw) {
-			switch(kbdchar){
+			if(literalbs)
+				sendnchars(runetochar(echobuf, &kbdchar), echobuf);
+			else switch(kbdchar){
 			case Kins:
 				if(!sendfk("insert"))
 					goto Send;

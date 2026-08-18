@@ -42,6 +42,24 @@ Control keys, Caps Lock, terminal navigation/function keys, and key repeat.
 Compose and AltGr input are not available while `-m` is active.  Additional
 keyboard layouts will require layout-aware translation.
 
+## Backspace-as-DEL mode
+
+Add `-d` to make the physical Backspace key send ASCII DEL (`0x7f`) to a
+terminal application in raw mode:
+
+```
+vt-alt -md lg main.lg
+```
+
+This is useful for Emacs-style applications that bind DEL to backward delete
+while retaining `C-h` as a distinct command.  VT-Alt distinguishes the
+physical Backspace key from Ctrl-H through `/dev/kbd`: Backspace becomes DEL,
+Ctrl-H remains byte `0x08`, and the physical Delete key retains its normal
+terminal escape sequence.  Cooked-mode editing remains unchanged.
+
+`-d` requires `-m`, because `/dev/cons` exposes both physical Backspace and
+Ctrl-H as the same byte and cannot preserve that distinction.
+
 ## License
 
 VT-Alt retains 9front's MIT license; see `LICENSE`.

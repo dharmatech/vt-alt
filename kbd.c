@@ -21,6 +21,19 @@ struct Kbdstate {
 	int	skipc;
 };
 
+int
+mapphysicalbs(Rune *r, int raw, int bsdel)
+{
+	if(*r != Kphysicalbs)
+		return 0;
+	if(raw && bsdel){
+		*r = Kdel;
+		return 1;
+	}
+	*r = Kbs;
+	return 0;
+}
+
 static int
 has(Rune *key, int nkey, Rune r)
 {
@@ -110,7 +123,10 @@ sendkey(Kbdstate *s, Rune base)
 {
 	Rune esc, r;
 
-	r = translate(s, base);
+	if(base == Kbs)
+		r = Kphysicalbs;
+	else
+		r = translate(s, base);
 	if(has(s->key, s->nkey, Kalt)){
 		esc = Kesc;
 		send(s->kc->c, &esc);
