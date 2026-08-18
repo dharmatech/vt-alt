@@ -13,6 +13,8 @@
 #include <keyboard.h>
 #include <plumb.h>
 
+#include "kbd.h"
+
 enum menuact2{
 	Mbackup,
 	Mforward,
@@ -245,14 +247,14 @@ catch(void*, char*)
 void
 usage(void)
 {
-	fprint(2, "usage: %s [-2abcrx] [-f font] [-l logfile] [cmd...]\n", argv0);
+	fprint(2, "usage: %s [-2abcmrx] [-f font] [-l logfile] [cmd...]\n", argv0);
 	exits("usage");
 }
 
 void
 threadmain(int argc, char **argv)
 {
-	int rflag;
+	int metaflag, rflag;
 	int i, blkbg;
 	char *fontname, *p;
 
@@ -260,6 +262,7 @@ threadmain(int argc, char **argv)
 	fk = ansifk;
 	term = "vt100";
 	blkbg = 0;
+	metaflag = 0;
 	rflag = 0;
 	attr = defattr;
 	ARGBEGIN{
@@ -285,6 +288,9 @@ threadmain(int argc, char **argv)
 		if(logfd < 0)
 			sysfatal("could not create log file: %s: %r", p);
 		break;
+	case 'm':
+		metaflag = 1;
+		break;
 	case 'x':
 		fk = xtermfk;
 		term = "xterm";
@@ -308,7 +314,11 @@ threadmain(int argc, char **argv)
 		sysfatal("inidraw failed: %r");
 	if((mc = initmouse("/dev/mouse", screen)) == nil)
 		sysfatal("initmouse failed: %r");
-	if((kc = initkeyboard("/dev/cons")) == nil)
+	if(metaflag)
+		kc = initmetakeyboard("/dev/kbd");
+	else
+		kc = initkeyboard("/dev/cons");
+	if(kc == nil)
 		sysfatal("initkeyboard failed: %r");
 
 	hc[0] = chancreate(sizeof(char*), 256);	/* input to host */

@@ -1,0 +1,47 @@
+# VT-Alt
+
+VT-Alt is an experimental downstream of 9front `vt`.  It keeps the stock
+terminal behavior by default and provides opt-in keyboard experiments for
+applications that need modifier-key events inside a Rio window.
+
+The initial source import is `sys/src/cmd/vt` from 9front release 11554,
+commit `2191d72205863d2c53ea6ac36991cb4c13204c7c`.
+
+## Build
+
+On 9front:
+
+```
+mk
+```
+
+This produces the `vt-alt` command.  `mk install` installs it in the normal
+architecture-specific binary directory without replacing stock `vt`.
+
+## Alt-as-Meta mode
+
+Run VT-Alt with `-m` to treat left Alt as a terminal Meta modifier:
+
+```
+vt-alt -m lg main.lg
+```
+
+In this mode VT-Alt opens the current Rio window's `/dev/kbd`, tracks key
+state, and sends an Escape prefix before a key pressed with left Alt.  Thus
+Alt-X is delivered to the terminal application as Escape followed by `x`.
+The mode is per process and therefore per Rio window.
+
+Use ordinary Drawterm when testing this mode.  Drawterm's own `-m` mode must
+be left off so that the left-Alt key event reaches Plan 9.
+
+Without `-m`, VT-Alt uses `/dev/cons` exactly as stock `vt` does and retains
+Plan 9 Compose behavior.
+
+The raw-key decoder is currently experimental.  It covers ordinary US-ASCII,
+Control keys, Caps Lock, terminal navigation/function keys, and key repeat.
+Compose and AltGr input are not available while `-m` is active.  Additional
+keyboard layouts will require layout-aware translation.
+
+## License
+
+VT-Alt retains 9front's MIT license; see `LICENSE`.
