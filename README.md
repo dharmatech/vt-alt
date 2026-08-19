@@ -75,6 +75,19 @@ background:
 vt-alt -bmd lg main.lg
 ```
 
+## Default foreground
+
+Use `-F rrggbb` to replace the terminal's default foreground with an RGB
+color. This affects text that does not request its own ANSI color; explicit
+classic, 256-color, and true-color output is unchanged. For example, a softer
+foreground on the `-b` dark background is:
+
+```
+vt-alt -bmd -F bfc3cc lg main.lg
+```
+
+An optional leading `#` is accepted when the value is quoted from the shell.
+
 ## License
 
 VT-Alt retains 9front's MIT license; see `LICENSE`.

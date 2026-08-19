@@ -327,17 +327,44 @@ catch(void*, char*)
 	shutdown();
 }
 
+static int
+parsecolor(char *s, int *r, int *g, int *b)
+{
+	char *e;
+	int c, i;
+	ulong v;
+
+	if(*s == '#')
+		s++;
+	if(strlen(s) != 6)
+		return -1;
+	for(i = 0; i < 6; i++){
+		c = s[i];
+		if(!((c >= '0' && c <= '9') ||
+		     (c >= 'a' && c <= 'f') ||
+		     (c >= 'A' && c <= 'F')))
+			return -1;
+	}
+	v = strtoul(s, &e, 16);
+	if(*e != 0)
+		return -1;
+	*r = v>>16;
+	*g = v>>8 & 0xFF;
+	*b = v & 0xFF;
+	return 0;
+}
+
 void
 usage(void)
 {
-	fprint(2, "usage: %s [-2abcdmrx] [-f font] [-l logfile] [cmd...]\n", argv0);
+	fprint(2, "usage: %s [-2abcdmrx] [-F rrggbb] [-f font] [-l logfile] [cmd...]\n", argv0);
 	exits("usage");
 }
 
 void
 threadmain(int argc, char **argv)
 {
-	int metaflag, rflag;
+	int customfg, fgb, fgg, fgr, metaflag, rflag;
 	int i, blkbg;
 	char *fontname, *p;
 
@@ -345,6 +372,7 @@ threadmain(int argc, char **argv)
 	fk = ansifk;
 	term = "vt100";
 	blkbg = 0;
+	customfg = 0;
 	metaflag = 0;
 	rflag = 0;
 	attr = defattr;
@@ -364,6 +392,12 @@ threadmain(int argc, char **argv)
 		break;
 	case 'd':
 		bsdel = 1;
+		break;
+	case 'F':
+		p = EARGF(usage());
+		if(parsecolor(p, &fgr, &fgg, &fgb) < 0)
+			sysfatal("bad -F color '%s': expected rrggbb", p);
+		customfg = 1;
 		break;
 	case 'f':
 		fontname = EARGF(usage());
@@ -434,7 +468,8 @@ threadmain(int argc, char **argv)
 			rgbahicolors[i]);
 	}
 	bgcolor = (blkbg? display->black: display->white);
-	fgcolor = (blkbg? display->white: display->black);
+	fgcolor = customfg ? rgbcolor(fgr, fgg, fgb) :
+		(blkbg? display->white: display->black);
 	bgselected = allocimage(display, Rect(0,0,1,1), CMAP8, 1, blkbg ? 0x333333FF : 0xCCCCCCFF);
 	fgselected = allocimage(display, Rect(0,0,1,1), CMAP8, 1, blkbg ? 0xCCCCCCFF : 0x333333FF);
 	resized();
